@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#1d4ed8" />
+  <title>Appunti Esami Discenti</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <style>
+    :root { --bg: #f4f6f9; --card: #ffffff; --primary: #1d4ed8; --text: #0f172a; --muted: #64748b; --border: #cbd5e1; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    header { position: sticky; top: 0; z-index: 10; display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 12px 16px; background: var(--card); border-bottom: 1px solid var(--border); }
+    h1 { margin: 0; font-size: 1.05rem; }
+    .actions { display: flex; gap: 8px; }
+    button { border: 1px solid var(--border); background: var(--card); color: var(--text); border-radius: 8px; padding: 8px 12px; font-size: 0.95rem; cursor: pointer; }
+    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); font-weight: 600; }
+    main { max-width: 720px; margin: 0 auto; padding: 16px; }
+    .add-row { display: flex; gap: 8px; margin-bottom: 12px; }
+    input[type="text"] { flex: 1; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; background: #fff; }
+    .list { display: grid; gap: 8px; }
+    .student-item { display: flex; justify-content: space-between; align-items: center; padding: 14px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; text-align: left; width: 100%; }
+    .badges { font-size: 0.85rem; color: var(--muted); white-space: nowrap; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; display: grid; gap: 14px; }
+    textarea { width: 100%; min-height: 180px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 1rem; font-family: inherit; resize: vertical; }
+    .counters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .counter-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px; text-align: center; }
+    .counter-controls { display: flex; justify-content: center; align-items: center; gap: 14px; margin-top: 8px; }
+    .counter-controls button { width: 44px; height: 44px; font-size: 1.3rem; font-weight: 700; }
+    .val { font-size: 1.4rem; font-weight: 700; min-width: 28px; }
+    .hidden { display: none; }
+    #print-report { display: none; }
+    @media print {
+      header, main { display: none !important; }
+      #print-report { display: block !important; padding: 16px; }
+      .print-student { border-bottom: 1px solid #94a3b8; padding: 12px 0; page-break-inside: avoid; }
+      .print-notes { white-space: pre-wrap; margin-top: 6px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <button id="btn-back" class="hidden" type="button">← Elenco</button>
+    <h1 id="header-title">Discenti</h1>
+    <div class="actions">
+      <button id="btn-pdf" class="primary" type="button">Esporta PDF</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="view-list">
+      <form id="add-form" class="add-row">
+        <input id="student-name" type="text" placeholder="Nome e cognome discente..." required />
+        <button class="primary" type="submit">Aggiungi</button>
+      </form>
+      <div id="student-list" class="list"></div>
+    </section>
+
+    <section id="view-detail" class="hidden">
+      <div class="card">
+        <h2 id="detail-name" style="margin:0;"></h2>
+        <div class="counters">
+          <div class="counter-box">
+            <div>Pro</div>
+            <div class="counter-controls">
+              <button type="button" data-field="pro" data-delta="-1">−</button>
+              <span id="val-pro" class="val">0</span>
+              <button type="button" data-field="pro" data-delta="1">+</button>
+            </div>
+          </div>
+          <div class="counter-box">
+            <div>Contro</div>
+            <div class="counter-controls">
+              <button type="button" data-field="contro" data-delta="-1">−</button>
+              <span id="val-contro" class="val">0</span>
+              <button type="button" data-field="contro" data-delta="1">+</button>
+            </div>
+          </div>
+        </div>
+        <label for="notes">Appunti d'esame</label>
+        <textarea id="notes" placeholder="Scrivi qui le osservazioni..."></textarea>
+      </div>
+    </section>
+  </main>
+
+  <div id="print-report"></div>
+
+  <script>
+    const STORAGE_KEY = "esami_discenti_v1";
+    let state = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{"students":[],"activeId":null}');
+
+    const $ = (id) => document.getElementById(id);
+    const save = () => localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+
+    function render() {
+      const active = state.students.find((s) => s.id === state.activeId) || null;
+      $("btn-back").classList.toggle("hidden", !active);
+      $("view-list").classList.toggle("hidden", !!active);
+      $("view-detail").classList.toggle("hidden", !active);
+      $("header-title").textContent = active ? active.name : "Discenti";
+
+      if (!active) {
+        const list = $("student-list");
+        list.innerHTML = "";
+        if (!state.students.length) {
+          list.innerHTML = '<p style="color:#64748b;">Nessun discente inserito.</p>';
+        }
+        state.students.forEach((s) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "student-item";
+          btn.innerHTML = `<strong>${escapeHtml(s.name)}</strong><span class="badges">Pro: ${s.pro} · Contro: ${s.contro}</span>`;
+          btn.onclick = () => { state.activeId = s.id; save(); render(); };
+          list.appendChild(btn);
+        });
+      } else {
+        $("detail-name").textContent = active.name;
+        $("val-pro").textContent = active.pro;
+        $("val-contro").textContent = active.contro;
+        $("notes").value = active.notes;
+      }
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    $("add-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = $("student-name").value.trim();
+      if (!name) return;
+      const student = { id: String(Date.now()), name, pro: 0, contro: 0, notes: "" };
+      state.students.push(student);
+      state.activeId = student.id;
+      $("student-name").value = "";
+      save();
+      render();
+    });
+
+    $("btn-back").addEventListener("click", () => { state.activeId = null; save(); render(); });
+
+    document.querySelectorAll("[data-field]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const active = state.students.find((s) => s.id === state.activeId);
+        if (!active) return;
+        const field = btn.dataset.field;
+        const delta = Number(btn.dataset.delta);
+        active[field] = Math.max(0, active[field] + delta);
+        save();
+        render();
+      });
+    });
+
+    $("notes").addEventListener("input", (e) => {
+      const active = state.students.find((s) => s.id === state.activeId);
+      if (!active) return;
+      active.notes = e.target.value;
+      save();
+    });
+
+    $("btn-pdf").addEventListener("click", () => {
+      const container = $("print-report");
+      const dateStr = new Date().toLocaleDateString("it-IT");
+      container.innerHTML = `<h2>Verbale / Appunti Esami — ${dateStr}</h2>` +
+        state.students.map((s) => `
+          <div class="print-student">
+            <strong>${escapeHtml(s.name)}</strong> — Pro: ${s.pro} | Contro: ${s.contro}
+            <div class="print-notes">${escapeHtml(s.notes || "(nessuna nota)")}</div>
+          </div>
+        `).join("");
+      window.print();
+    });
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
+    }
+
+    render();
+  </script>
+</body>
+</html>
